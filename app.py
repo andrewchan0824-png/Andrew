@@ -216,12 +216,27 @@ def chat_with_tools(history: list[dict[str, str]]) -> tuple[str, list[dict]]:
             }
         )
 
+    # Fast path: if only web_search ran, return its grounded answer directly (saves a full LLM round-trip)
+    if len(traces) == 1 and traces[0]["tool"] == "web_search":
+        try:
+            payload = json.loads(traces[0]["output"])
+            if payload.get("result"):
+                return str(payload["result"]), traces
+        except Exception:
+            pass
+
     final_resp = client.chat.completions.create(
         model=model,
         messages=messages,
         max_tokens=1500,
     )
-    return final_resp.choices[0].message.content or "", traces
+    content = (final_resp.choices[0].message.content or "").strip()
+    if not content:
+        # Fallback so the UI never renders a blank bubble after a tool call
+        content = "\n\n".join(
+            f"**{t['tool']}**: {t['output']}" for t in traces
+        )
+    return content, traces
 
 
 st.set_page_config(page_title="quant-agent-engine", page_icon="📈")
